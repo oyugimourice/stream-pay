@@ -1,0 +1,371 @@
+// ─────────────────────────────────────────────────────────────
+// StreamPay — Prisma Schema
+// Database: Neon PostgreSQL (serverless)
+// Run: npx prisma migrate dev --name init
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL_POOLED")
+  directUrl = env("DATABASE_URL") // Direct URL for migrations/introspection
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────
+
+enum UserRole {
+  PUBLISHER
+  CONSUMER
+  BOTH
+}
+
+enum FeedCategory {
+  CRYPTO_PRICES
+  WEATHER
+  SPORTS
+  STOCK_MARKET
+  IOT_SENSOR
+  SOCIAL_METRICS
+  CUSTOM
+}
+
+enum FeedStatus {
+  ACTIVE
+  PAUSED
+  DEPRECATED
+}
+
+enum SessionStatus {
+  ACTIVE
+  PAUSED // Balance ran out — stream paused
+  ENDED // Consumer manually ended
+  EXPIRED // Timed out
+}
+
+enum PaymentStatus {
+  PENDING // In the 100ms batch queue
+  SUBMITTED // Sent to Circle Nanopayments API
+  CONFIRMED // Settled on Arc chain
+  FAILED // Failed after retries
+}
+
+enum TransactionType {
+  DEPOSIT // Consumer deposits USDC into escrow
+  WITHDRAWAL // Consumer withdraws unused USDC
+  TICK_PAYMENT // Per-tick settlement from consumer → publisher
+  PLATFORM_FEE // Platform 5% cut
+}
+
+enum WalletType {
+  CIRCLE_DEVELOPER // Circle Wallets API (primary)
+  EXTERNAL // BYO wallet via MetaMask etc.
+}
+
+// ─────────────────────────────────────────────────────────────
+// USER
+// A single account that can be a publisher, consumer, or both
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  username    String   @unique
+  displayName String?
+  avatarUrl   String?
+  role        UserRole @default(CONSUMER)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  wallet       Wallet?
+  feeds        Feed[] // Feeds this user publishes
+  sessions     StreamSession[] // Streaming sessions as consumer
+  transactions Transaction[]
+  apiKeys      ApiKey[]
+
+  @@index([email])
+  @@index([username])
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────────────────────
+// WALLET
+// One Circle Wallet per user, held on Arc chain
+// ─────────────────────────────────────────────────────────────
+
+model Wallet {
+  id         String     @id @default(cuid())
+  userId     String     @unique
+  walletType WalletType @default(CIRCLE_DEVELOPER)
+
+  // Circle Wallets API fields
+  circleWalletId    String? @unique // Returned by Circle API on creation
+  circleWalletSetId String? // Wallet set grouping
+  arcAddress        String  @unique // Ethereum-format address on Arc
+
+  // Balances (mirrored from chain for fast reads — always re-verify on-chain for critical ops)
+  escrowBalanceUsdc Decimal @default(0) @db.Decimal(28, 6) // In escrow contract
+  walletBalanceUsdc Decimal @default(0) @db.Decimal(28, 6) // In Circle Wallet
+
+  // Lifetime stats
+  totalDeposited Decimal @default(0) @db.Decimal(28, 6)
+  totalSpent     Decimal @default(0) @db.Decimal(28, 6)
+  totalEarned    Decimal @default(0) @db.Decimal(28, 6)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([arcAddress])
+  @@index([circleWalletId])
+  @@map("wallets")
+}
+
+// ─────────────────────────────────────────────────────────────
+// FEED
+// A real-time data feed published by a user
+// ─────────────────────────────────────────────────────────────
+
+model Feed {
+  id          String @id @default(cuid())
+  publisherId String
+
+  // Identity
+  name        String
+  slug        String       @unique // URL-friendly identifier
+  description String
+  category    FeedCategory
+  tags        String[]     @default([])
+  iconEmoji   String?      @default("📡")
+
+  // Pricing (stored in micro-USDC: 1 USDC = 1_000_000 units)
+  pricePerTickUsdc Decimal @db.Decimal(28, 10) // e.g. 0.0001 USDC
+  tickIntervalMs   Int     @default(1000) // How often ticks are emitted (ms)
+
+  // On-chain registration
+  onChainFeedId  String? @unique // bytes32 from FeedRegistry.sol
+  registryTxHash String? // Transaction that registered the feed
+
+  // Data schema (JSON Schema for the tick payload)
+  tickSchema Json?
+
+  // Status
+  status     FeedStatus @default(ACTIVE)
+  isVerified Boolean    @default(false) // Manually verified by platform
+
+  // Stats (updated periodically from aggregator)
+  activeSubscribers Int     @default(0)
+  totalTicksEmitted BigInt  @default(0)
+  totalRevenue      Decimal @default(0) @db.Decimal(28, 6)
+  avgTickRatePerSec Float   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  publisher User            @relation(fields: [publisherId], references: [id])
+  sessions  StreamSession[]
+  tickLogs  TickLog[]
+
+  @@index([publisherId])
+  @@index([category])
+  @@index([status])
+  @@index([slug])
+  @@map("feeds")
+}
+
+// ─────────────────────────────────────────────────────────────
+// STREAM SESSION
+// One session = one consumer subscribing to one feed
+// Created when consumer opens WS connection, closed when they disconnect
+// ─────────────────────────────────────────────────────────────
+
+model StreamSession {
+  id         String @id @default(cuid())
+  consumerId String
+  feedId     String
+
+  // Session state
+  status         SessionStatus @default(ACTIVE)
+  wsConnectionId String?       @unique // Gateway assigns this on connect
+
+  // Balance snapshot at session start (for display)
+  openingBalanceUsdc Decimal @db.Decimal(28, 6)
+
+  // Cumulative session stats
+  ticksReceived  BigInt  @default(0)
+  totalSpentUsdc Decimal @default(0) @db.Decimal(28, 6)
+  totalPayments  Int     @default(0)
+
+  // Timing
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+  lastTickAt DateTime?
+  pausedAt   DateTime? // Set when balance = 0
+
+  // Relations
+  consumer User      @relation(fields: [consumerId], references: [id])
+  feed     Feed      @relation(fields: [feedId], references: [id])
+  payments Payment[]
+
+  @@index([consumerId])
+  @@index([feedId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("stream_sessions")
+}
+
+// ─────────────────────────────────────────────────────────────
+// PAYMENT
+// Each batched Nanopayment submission (covers N ticks)
+// One Payment record = one call to the Circle Nanopayments API
+// ─────────────────────────────────────────────────────────────
+
+model Payment {
+  id        String @id @default(cuid())
+  sessionId String
+
+  // Amounts
+  amountUsdc      Decimal @db.Decimal(28, 10) // Total for this batch
+  ticksCovered    Int // How many ticks this covers
+  platformFeeUsdc Decimal @db.Decimal(28, 10) // 5% of amountUsdc
+
+  // Settlement
+  status          PaymentStatus @default(PENDING)
+  circlePaymentId String?       @unique // Circle Nanopayments API response ID
+  arcTxHash       String?       @unique // On-chain transaction hash
+  arcBlockNumber  BigInt? // Block where tx confirmed
+  settledAt       DateTime? // When confirmed on-chain
+
+  // Error tracking
+  retryCount Int     @default(0)
+  lastError  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  session StreamSession @relation(fields: [sessionId], references: [id])
+
+  @@index([sessionId])
+  @@index([status])
+  @@index([arcTxHash])
+  @@index([createdAt])
+  @@map("payments")
+}
+
+// ─────────────────────────────────────────────────────────────
+// TRANSACTION
+// Full ledger of all USDC movements (deposits, withdrawals, tick payments)
+// Append-only — never update or delete rows
+// ─────────────────────────────────────────────────────────────
+
+model Transaction {
+  id     String          @id @default(cuid())
+  userId String
+  type   TransactionType
+
+  // Amount (positive = credit, negative = debit from user's perspective)
+  amountUsdc Decimal @db.Decimal(28, 10)
+
+  // On-chain proof
+  arcTxHash      String?
+  arcBlockNumber BigInt?
+
+  // Human-readable memo
+  memo String?
+
+  // Reference to related entities
+  paymentId String?
+  feedId    String?
+  sessionId String?
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([type])
+  @@index([arcTxHash])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+// ─────────────────────────────────────────────────────────────
+// TICK LOG
+// Recent tick data stored for display purposes (ring buffer — delete old rows)
+// NOT a permanent record — only last 1000 ticks per feed kept
+// ─────────────────────────────────────────────────────────────
+
+model TickLog {
+  id        String   @id @default(cuid())
+  feedId    String
+  payload   Json // The actual data tick (e.g. { price: 67432.12 })
+  sequence  BigInt // Monotonically increasing tick number
+  emittedAt DateTime @default(now())
+
+  // Relations
+  feed Feed @relation(fields: [feedId], references: [id], onDelete: Cascade)
+
+  @@index([feedId, emittedAt(sort: Desc)])
+  @@index([feedId, sequence(sort: Desc)])
+  @@map("tick_logs")
+}
+
+// ─────────────────────────────────────────────────────────────
+// API KEY
+// Publisher API keys for authenticating WebSocket feed connections
+// ─────────────────────────────────────────────────────────────
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  keyHash    String    @unique // SHA-256 hash of the actual key (never store plaintext)
+  prefix     String // First 8 chars of key for display (e.g. "sk_live_")
+  label      String? // User-defined label
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([keyHash])
+  @@map("api_keys")
+}
+
+// ─────────────────────────────────────────────────────────────
+// PLATFORM STATS
+// Aggregated hourly/daily stats for the dashboard
+// Populated by a background cron job
+// ─────────────────────────────────────────────────────────────
+
+model PlatformStat {
+  id          String   @id @default(cuid())
+  periodStart DateTime @unique // Start of the hour/day window
+  periodType  String // "hour" | "day"
+
+  totalTransactions    BigInt  @default(0)
+  totalVolumeUsdc      Decimal @default(0) @db.Decimal(28, 6)
+  totalPlatformFeeUsdc Decimal @default(0) @db.Decimal(28, 6)
+  activeSessions       Int     @default(0)
+  activeFeeds          Int     @default(0)
+  newUsers             Int     @default(0)
+  totalTicksEmitted    BigInt  @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([periodStart, periodType])
+  @@map("platform_stats")
+}

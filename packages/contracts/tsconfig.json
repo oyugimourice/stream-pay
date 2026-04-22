@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": ".",
+    "ignoreDeprecations": "5.0"
+  },
+  "include": ["src", "hardhat.config.ts"]
+}

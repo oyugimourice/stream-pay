@@ -1,0 +1,33 @@
+{
+  "name": "streampay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pay-per-tick live data streaming marketplace on Arc + Circle Nanopayments",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "db:generate": "npm --workspace=@streampay/database run db:generate",
+    "db:migrate": "npm --workspace=@streampay/database run db:migrate",
+    "db:seed": "npm --workspace=@streampay/database run db:seed",
+    "db:studio": "npm --workspace=@streampay/database run db:studio",
+    "contracts:compile": "npm --workspace=@streampay/contracts run compile",
+    "contracts:deploy": "npm --workspace=@streampay/contracts run deploy:testnet"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.4.0",
+    "@types/node": "^20.0.0",
+    "prettier": "^3.2.0",
+    "eslint": "^8.57.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

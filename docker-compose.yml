@@ -1,0 +1,119 @@
+
+# ─────────────────────────────────────────────────────────────
+# StreamPay — Local Development Docker Compose
+#
+# Services:
+#   redis     — Balance cache + payment queue pub/sub
+#   gateway   — WebSocket broker + tick metering (port 4000)
+#   payment   — Circle Nanopayments batching service (port 4001)
+#   web       — React/Next.js dashboard (port 3000)
+#
+# NOTE: Database (Neon PostgreSQL) is cloud-hosted — not in Docker.
+# Ensure DATABASE_URL is set in your .env file.
+#
+# Usage:
+#   docker compose up           # Start all services
+#   docker compose up redis     # Start only Redis
+#   docker compose logs -f gateway  # Tail gateway logs
+# ─────────────────────────────────────────────────────────────
+
+services:
+  # ── Redis ────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: streampay-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Gateway ───────────────────────────────────────────────────
+  gateway:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.gateway
+    container_name: streampay-gateway
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379
+      - GATEWAY_PORT=4000
+      - GATEWAY_JWT_SECRET=${GATEWAY_JWT_SECRET}
+      - GATEWAY_CORS_ORIGIN=${GATEWAY_CORS_ORIGIN}
+      - ARC_RPC_URL=${ARC_RPC_URL}
+      - STREAM_ESCROW_ADDRESS=${STREAM_ESCROW_ADDRESS}
+      - FEED_REGISTRY_ADDRESS=${FEED_REGISTRY_ADDRESS}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - ./apps/gateway/src:/app/apps/gateway/src   # Hot reload in dev
+
+  # ── Payment Service ───────────────────────────────────────────
+  payment:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.payment
+    container_name: streampay-payment
+    ports:
+      - "4001:4001"
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379
+      - PAYMENT_SERVICE_PORT=4001
+      - PAYMENT_BATCH_INTERVAL_MS=${PAYMENT_BATCH_INTERVAL_MS:-100}
+      - PAYMENT_MAX_BATCH_SIZE=${PAYMENT_MAX_BATCH_SIZE:-50}
+      - CIRCLE_API_KEY=${CIRCLE_API_KEY}
+      - CIRCLE_ENVIRONMENT=${CIRCLE_ENVIRONMENT:-sandbox}
+      - CIRCLE_ENTITY_SECRET=${CIRCLE_ENTITY_SECRET}
+      - ARC_RPC_URL=${ARC_RPC_URL}
+      - ARC_CHAIN_ID=${ARC_CHAIN_ID}
+      - USDC_ADDRESS=${USDC_ADDRESS}
+      - STREAM_ESCROW_ADDRESS=${STREAM_ESCROW_ADDRESS}
+      - DEPLOYER_PRIVATE_KEY=${DEPLOYER_PRIVATE_KEY}
+      - PLATFORM_FEE_BPS=${PLATFORM_FEE_BPS:-500}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Web App ───────────────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.web
+    container_name: streampay-web
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - NEXT_PUBLIC_GATEWAY_WS_URL=ws://localhost:4000
+      - NEXT_PUBLIC_GATEWAY_HTTP_URL=http://localhost:4000
+      - NEXT_PUBLIC_ARC_RPC_URL=${NEXT_PUBLIC_ARC_RPC_URL}
+      - NEXT_PUBLIC_ARC_CHAIN_ID=${NEXT_PUBLIC_ARC_CHAIN_ID}
+      - NEXT_PUBLIC_STREAM_ESCROW_ADDRESS=${NEXT_PUBLIC_STREAM_ESCROW_ADDRESS}
+      - NEXT_PUBLIC_FEED_REGISTRY_ADDRESS=${NEXT_PUBLIC_FEED_REGISTRY_ADDRESS}
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+    driver: local
+
+networks:
+  default:
+    name: streampay-network

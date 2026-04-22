@@ -1,0 +1,9 @@
+{
+  "network": "5042002",
+  "deployedAt": "2026-04-21T15:35:54.490Z",
+  "deployer": "0x6e87Cb5cFa8843755CE4032Fc3B06273662Efb7D",
+  "contracts": {
+    "FeedRegistry": "0x95815532cE05b14C895493D481b06f561Cc5B892",
+    "StreamEscrow": "0xf10D229dAE20FF6DAaA95B49ba661bf2a2b129CC"
+  }
+}

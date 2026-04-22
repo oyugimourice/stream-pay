@@ -1,0 +1,62 @@
+import { WebSocketServer, WebSocket } from 'ws'
+import { IncomingMessage } from 'http'
+import { TickMeter, ConsumerSession } from '../services/tick-meter'
+import { SessionManager } from '../services/session-manager'
+import { logger } from '../utils/logger'
+import { db } from '@streampay/database'
+
+export function setupConsumerWS(
+  wss: WebSocketServer,
+  tickMeter: TickMeter,
+  sessionManager: SessionManager
+) {
+  wss.on('connection', async (ws: WebSocket, req: IncomingMessage) => {
+    const url = new URL(req.url!, `ws://localhost`)
+    const feedId = url.pathname.split('/').pop()
+    const sessionId = url.searchParams.get('sessionId')
+
+    if (!feedId || !sessionId) {
+      ws.close(1008, 'feedId and sessionId required')
+      return
+    }
+
+    // Load session from DB
+    const session = await db.streamSession.findUnique({
+      where: { id: sessionId },
+      include: { feed: true, consumer: { include: { wallet: true } } },
+    }).catch(() => null)
+
+    if (!session) {
+      ws.close(1008, 'Invalid session')
+      return
+    }
+
+    const consumerSession: ConsumerSession = {
+      sessionId,
+      consumerId: session.consumerId,
+      feedId,
+      pricePerTick: Number(session.feed.pricePerTickUsdc),
+      ws,
+    }
+
+    // Sync Redis balance from DB
+    const balanceUsdc = Number(session.consumer.wallet?.escrowBalanceUsdc ?? 0)
+    await tickMeter.setBalance(session.consumerId, balanceUsdc)
+
+    tickMeter.subscribe(consumerSession)
+    logger.info({ sessionId, feedId }, 'Consumer subscribed')
+
+    ws.on('close', () => {
+      tickMeter.unsubscribe(consumerSession)
+      sessionManager.endSession(sessionId)
+    })
+
+    ws.send(JSON.stringify({
+      type: 'SESSION_STARTED',
+      sessionId,
+      feedId,
+      balanceUsdc,
+      pricePerTickUsdc: consumerSession.pricePerTick,
+    }))
+  })
+}

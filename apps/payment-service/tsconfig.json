@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "@streampay/shared": ["../../packages/shared/dist/index.d.ts"],
+      "@streampay/database": ["../../packages/database/dist/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}
