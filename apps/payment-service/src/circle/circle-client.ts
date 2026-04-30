@@ -6,7 +6,7 @@
 
 export interface NanopaymentRequest {
   fromWalletId: string
-  toWalletId: string
+  toAddress: string
   amountUsdc: number       // e.g. 0.000095 (after 5% fee)
   idempotencyKey: string
 }
@@ -75,7 +75,7 @@ export class CircleClient {
     const response = await this.request<any>('POST', '/w3s/developer/transactions/transfer', {
       idempotencyKey: req.idempotencyKey,
       sourceWalletId: req.fromWalletId,
-      destinationAddress: req.toWalletId,
+      destinationAddress: req.toAddress,
       amounts: [amountStr],
       tokenAddress: process.env.USDC_ADDRESS,
       blockchain: 'ARC-TESTNET',
@@ -91,7 +91,7 @@ export class CircleClient {
 
   // Get wallet balance from Circle
   async getWalletBalance(walletId: string): Promise<number> {
-    const response = await this.request<any>('GET', `/w3s/wallets/${walletId}/balances`)
+    const response = await this.request<any>('GET', `/w3s/developer/wallets/${walletId}/balances`)
     const usdcBalance = response.data?.tokenBalances?.find(
       (b: any) => b.token?.symbol === 'USDC'
     )

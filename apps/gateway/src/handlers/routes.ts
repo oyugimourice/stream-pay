@@ -1,5 +1,11 @@
 import { Express } from 'express'
 import { db } from '@streampay/database'
+import { z } from 'zod'
+
+const startSessionSchema = z.object({
+  feedId: z.string().min(1),
+  consumerId: z.string().min(1),
+})
 
 export function registerRoutes(app: Express) {
   // Health check
@@ -42,13 +48,22 @@ export function registerRoutes(app: Express) {
 
   // Start a stream session (returns WS endpoint)
   app.post('/sessions/start', async (req, res) => {
-    const { feedId, consumerId } = req.body
-    if (!feedId || !consumerId) {
-      return res.status(400).json({ error: 'feedId and consumerId required' })
+    const parsed = startSessionSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Invalid request body',
+        details: parsed.error.flatten(),
+      })
     }
+
+    const { feedId, consumerId } = parsed.data
+
     try {
       const feed = await db.feed.findUnique({ where: { id: feedId } })
       if (!feed) return res.status(404).json({ error: 'Feed not found' })
+      if (feed.status !== 'ACTIVE') {
+        return res.status(409).json({ error: 'Feed is not active' })
+      }
 
       const consumer = await db.user.findUnique({
         where: { id: consumerId },
@@ -61,7 +76,7 @@ export function registerRoutes(app: Express) {
           consumerId,
           feedId,
           openingBalanceUsdc: consumer.wallet.escrowBalanceUsdc,
-          status: 'ACTIVE',
+          status: consumer.wallet.escrowBalanceUsdc.gt(0) ? 'ACTIVE' : 'PAUSED',
         },
       })
 

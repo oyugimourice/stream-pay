@@ -2,15 +2,22 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { IncomingMessage } from 'http'
 import { TickMeter } from '../services/tick-meter'
 import { logger } from '../utils/logger'
+import { db } from '@streampay/database'
 
 export function setupPublisherWS(wss: WebSocketServer, tickMeter: TickMeter) {
-  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
+  wss.on('connection', async (ws: WebSocket, req: IncomingMessage) => {
     // Extract feedId from path: /publish/:feedId
     const url = new URL(req.url!, `ws://localhost`)
     const feedId = url.pathname.split('/').pop()
 
     if (!feedId) {
       ws.close(1008, 'feedId required in path')
+      return
+    }
+
+    const feed = await db.feed.findUnique({ where: { id: feedId } }).catch(() => null)
+    if (!feed || feed.status !== 'ACTIVE') {
+      ws.close(1008, 'Feed not found or inactive')
       return
     }
 

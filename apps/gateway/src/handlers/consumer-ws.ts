@@ -31,6 +31,16 @@ export function setupConsumerWS(
       return
     }
 
+    if (session.feedId !== feedId) {
+      ws.close(1008, 'Session/feed mismatch')
+      return
+    }
+
+    if (session.feed.status !== 'ACTIVE') {
+      ws.close(1008, 'Feed is not active')
+      return
+    }
+
     const consumerSession: ConsumerSession = {
       sessionId,
       consumerId: session.consumerId,
@@ -42,6 +52,7 @@ export function setupConsumerWS(
     // Sync Redis balance from DB
     const balanceUsdc = Number(session.consumer.wallet?.escrowBalanceUsdc ?? 0)
     await tickMeter.setBalance(session.consumerId, balanceUsdc)
+    await sessionManager.markConnected(sessionId, `${sessionId}:${Date.now()}`)
 
     tickMeter.subscribe(consumerSession)
     logger.info({ sessionId, feedId }, 'Consumer subscribed')
@@ -58,5 +69,15 @@ export function setupConsumerWS(
       balanceUsdc,
       pricePerTickUsdc: consumerSession.pricePerTick,
     }))
+
+    if (balanceUsdc <= 0) {
+      await sessionManager.pauseSession(sessionId)
+      ws.send(JSON.stringify({
+        type: 'STREAM_PAUSED',
+        reason: 'INSUFFICIENT_BALANCE',
+        sessionId,
+        message: 'Top up your USDC balance to resume',
+      }))
+    }
   })
 }

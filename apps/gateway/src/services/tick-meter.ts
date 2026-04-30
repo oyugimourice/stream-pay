@@ -1,6 +1,7 @@
 import Redis from 'ioredis'
 import { EventEmitter } from 'events'
 import { logger } from '../utils/logger'
+import { PaymentDueEvent } from '@streampay/shared'
 
 // ─────────────────────────────────────────────────────────────
 // TickMeter
@@ -25,7 +26,7 @@ export interface ConsumerSession {
   sessionId: string
   consumerId: string
   feedId: string
-  pricePerTick: number      // In USDC (e.g. 0.0001)
+  pricePerTick: number // In USDC (e.g. 0.0001)
   ws: import('ws').WebSocket
 }
 
@@ -121,11 +122,13 @@ export class TickMeter extends EventEmitter {
         sessionId,
         message: 'Top up your USDC balance to resume',
       }))
-      this.emit('balance_exhausted', { sessionId, consumerId })
+      this.emit('balance_exhausted', { sessionId, consumerId, feedId: tick.feedId })
       return
     }
 
     // 2. Deliver tick to consumer WebSocket
+    const balanceUsdc = await this.getBalance(consumerId)
+
     ws.send(JSON.stringify({
       type: 'TICK',
       feedId: tick.feedId,
@@ -133,15 +136,23 @@ export class TickMeter extends EventEmitter {
       payload: tick.payload,
       emittedAt: tick.emittedAt.toISOString(),
     }))
+    ws.send(JSON.stringify({
+      type: 'BALANCE_UPDATE',
+      sessionId,
+      consumerId,
+      balanceUsdc,
+    }))
 
     // 3. Enqueue Nanopayment (batched in payment service)
-    this.emit('payment_due', {
+    const paymentDue: PaymentDueEvent = {
       sessionId,
       consumerId,
       feedId: tick.feedId,
       amountUsdc: pricePerTick,
-      sequence: tick.sequence,
-    })
+      sequence: tick.sequence.toString(),
+      emittedAt: tick.emittedAt.toISOString(),
+    }
+    this.emit('payment_due', paymentDue)
   }
 
   getActiveSubscriberCount(feedId: string): number {

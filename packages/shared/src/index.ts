@@ -76,6 +76,15 @@ export interface SessionStartResponse {
   currentBalanceUsdc: number
 }
 
+export interface PaymentDueEvent {
+  sessionId: string
+  consumerId: string
+  feedId: string
+  amountUsdc: number
+  sequence: string
+  emittedAt: string
+}
+
 // ── Economics helpers ──────────────────────────────────────────
 
 export const USDC_DECIMALS = 6

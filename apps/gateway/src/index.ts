@@ -9,10 +9,15 @@ import { setupConsumerWS } from './handlers/consumer-ws'
 import { TickMeter } from './services/tick-meter'
 import { SessionManager } from './services/session-manager'
 import { logger } from './utils/logger'
+import Redis from 'ioredis'
+import { PaymentDueEvent } from '@streampay/shared'
 
 const PORT = parseInt(process.env.GATEWAY_PORT || '4000')
+const PAYMENT_DUE_CHANNEL = process.env.PAYMENT_DUE_CHANNEL || 'streampay:payment_due'
 
 async function bootstrap() {
+  await db.$connect()
+
   const app = express()
   app.use(express.json())
 
@@ -29,9 +34,42 @@ async function bootstrap() {
   // Shared services
   const tickMeter = new TickMeter()
   const sessionManager = new SessionManager()
+  const redisPublisher = new Redis(process.env.REDIS_URL || 'redis://localhost:6379')
 
   setupPublisherWS(publisherWss, tickMeter)
   setupConsumerWS(consumerWss, tickMeter, sessionManager)
+
+  tickMeter.on('payment_due', async (event: PaymentDueEvent) => {
+    await redisPublisher.publish(PAYMENT_DUE_CHANNEL, JSON.stringify(event))
+  })
+
+  tickMeter.on('balance_exhausted', async ({ sessionId }) => {
+    await sessionManager.pauseSession(sessionId)
+  })
+
+  tickMeter.on('tick', async ({ feedId, sequence, payload, emittedAt }) => {
+    try {
+      await db.$transaction([
+        db.tickLog.create({
+          data: {
+            feedId,
+            sequence,
+            payload,
+            emittedAt,
+          },
+        }),
+        db.feed.update({
+          where: { id: feedId },
+          data: {
+            totalTicksEmitted: { increment: 1n },
+            activeSubscribers: tickMeter.getActiveSubscriberCount(feedId),
+          },
+        }),
+      ])
+    } catch (err) {
+      logger.error({ err, feedId }, 'Failed to persist tick data')
+    }
+  })
 
   // Route upgrade requests to correct WS server by path
   httpServer.on('upgrade', (request, socket, head) => {

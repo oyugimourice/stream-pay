@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "turbo run dev",
-    "build": "turbo run build",
+    "build": "node node_modules/typescript/bin/tsc -p packages/shared/tsconfig.json && node node_modules/typescript/bin/tsc -p packages/database/tsconfig.json && node node_modules/typescript/bin/tsc -p apps/gateway/tsconfig.json && node node_modules/typescript/bin/tsc -p apps/payment-service/tsconfig.json && node node_modules/typescript/bin/tsc -p apps/web/tsconfig.json --noEmit",
     "test": "turbo run test",
     "lint": "turbo run lint",
     "db:generate": "npm --workspace=@streampay/database run db:generate",
