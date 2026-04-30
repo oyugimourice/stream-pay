@@ -147,7 +147,7 @@ streampay/
 ## Tech Stack
 
 | Layer | Technology |
-|-------|-----------|
+| ------- | ----------- |
 | Monorepo | Turborepo + npm workspaces |
 | Web app | Next.js 14, React, TailwindCSS |
 | Gateway | Node.js, ws (WebSocket), Express |

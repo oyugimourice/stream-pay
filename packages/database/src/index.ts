@@ -1,5 +1,4 @@
 import { PrismaClient } from '@prisma/client'
-import { Pool } from '@neondatabase/serverless'
 import { PrismaNeon } from '@prisma/adapter-neon'
 
 // ─────────────────────────────────────────────────────────────
@@ -20,25 +19,10 @@ function createPrismaClient() {
     throw new Error('DATABASE_URL environment variable is not set')
   }
 
-  // Use Neon serverless driver (HTTP) for serverless/edge environments
-  // Use standard TCP for long-running Node.js services
-  const isServerless = process.env.NEON_SERVERLESS === 'true'
-
-  if (isServerless) {
-    const pool = new Pool({ connectionString })
-    const adapter = new PrismaNeon(pool)
-    return new PrismaClient({
-      adapter,
-      log: process.env.NODE_ENV === 'development'
-        ? ['query', 'error', 'warn']
-        : ['error'],
-    })
-  }
+  const adapter = new PrismaNeon({ connectionString })
 
   return new PrismaClient({
-    datasources: {
-      db: { url: connectionString }
-    },
+    adapter,
     log: process.env.NODE_ENV === 'development'
       ? ['query', 'error', 'warn']
       : ['error'],
