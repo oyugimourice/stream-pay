@@ -3,6 +3,7 @@ import { IncomingMessage } from 'http'
 import { TickMeter } from '../services/tick-meter'
 import { logger } from '../utils/logger'
 import { db } from '@streampay/database'
+import { authenticatePublisherRequest } from '../middleware/auth'
 
 export function setupPublisherWS(wss: WebSocketServer, tickMeter: TickMeter) {
   wss.on('connection', async (ws: WebSocket, req: IncomingMessage) => {
@@ -21,7 +22,22 @@ export function setupPublisherWS(wss: WebSocketServer, tickMeter: TickMeter) {
       return
     }
 
-    logger.info({ feedId }, 'Publisher connected')
+    const auth = await authenticatePublisherRequest(req, url).catch((err) => {
+      logger.warn({ err, feedId }, 'Publisher authentication failed')
+      return null
+    })
+
+    if (!auth) {
+      ws.close(1008, 'Publisher authentication required')
+      return
+    }
+
+    if (feed.publisherId !== auth.user.id) {
+      ws.close(1008, 'API key is not allowed to publish this feed')
+      return
+    }
+
+    logger.info({ feedId, publisherId: auth.user.id }, 'Publisher connected')
 
     ws.on('message', async (raw) => {
       try {
@@ -30,11 +46,11 @@ export function setupPublisherWS(wss: WebSocketServer, tickMeter: TickMeter) {
           await tickMeter.processTick(feedId, msg.payload)
         }
       } catch (err) {
-        logger.error({ err, feedId }, 'Invalid publisher message')
+        logger.error({ err, feedId, publisherId: auth.user.id }, 'Invalid publisher message')
       }
     })
 
-    ws.on('close', () => logger.info({ feedId }, 'Publisher disconnected'))
+    ws.on('close', () => logger.info({ feedId, publisherId: auth.user.id }, 'Publisher disconnected'))
 
     // Confirm connection
     ws.send(JSON.stringify({ type: 'CONNECTED', feedId, message: 'Ready to publish' }))

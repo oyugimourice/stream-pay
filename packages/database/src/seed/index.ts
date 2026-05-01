@@ -1,4 +1,5 @@
 import { db, FeedCategory, UserRole } from '../index'
+import { createHash } from 'crypto'
 
 // ─────────────────────────────────────────────────────────────
 // Seed: Creates demo publisher, consumer, feeds, and a wallet
@@ -7,6 +8,8 @@ import { db, FeedCategory, UserRole } from '../index'
 
 async function main() {
   console.log('🌱 Seeding StreamPay database...')
+  const demoPublisherApiKey = 'sp_demo_publish_key_change_me'
+  const demoPublisherApiKeyHash = createHash('sha256').update(demoPublisherApiKey).digest('hex')
 
   // Demo publisher
   const publisher = await db.user.upsert({
@@ -137,9 +140,26 @@ async function main() {
     })
   }
 
+  await db.apiKey.upsert({
+    where: { keyHash: demoPublisherApiKeyHash },
+    update: {
+      userId: publisher.id,
+      isActive: true,
+      expiresAt: null,
+    },
+    create: {
+      userId: publisher.id,
+      keyHash: demoPublisherApiKeyHash,
+      prefix: demoPublisherApiKey.slice(0, 12),
+      label: 'Demo publisher key',
+      isActive: true,
+    },
+  })
+
   console.log(`✅ Created publisher: ${publisher.email}`)
   console.log(`✅ Created consumer: ${consumer.email}`)
   console.log(`✅ Created ${feeds.length} demo feeds`)
+  console.log(`✅ Created demo publisher API key: ${demoPublisherApiKey}`)
   console.log('\n🎉 Seed complete!')
 }
 

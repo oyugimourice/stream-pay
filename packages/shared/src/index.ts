@@ -64,12 +64,12 @@ export interface FeedSummary {
 
 export interface SessionStartRequest {
   feedId: string
-  consumerId: string
-  authToken: string
+  consumerId?: string
 }
 
 export interface SessionStartResponse {
   sessionId: string
+  sessionToken: string
   wsUrl: string
   feedId: string
   pricePerTickUsdc: number

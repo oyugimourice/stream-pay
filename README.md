@@ -153,9 +153,9 @@ streampay/
 | Gateway | Node.js, ws (WebSocket), Express |
 | Payment service | Node.js, Circle Node SDK |
 | Database | Neon PostgreSQL (serverless) |
-| ORM | Prisma 5 with Neon adapter |
+| ORM | Prisma 7 with Neon adapter |
 | Cache / Queue | Redis (ioredis) |
-| Smart contracts | Solidity 0.8.24, Hardhat |
+| Smart contracts | Solidity, Hardhat |
 | Blockchain | Arc EVM (testnet) |
 | Payments | Circle Nanopayments, Circle Wallets |
 | Stablecoin | USDC (native on Arc) |
@@ -167,7 +167,7 @@ streampay/
 
 ```bash
 # 1. Clone
-git clone https://github.com/your-org/streampay.git
+git clone https://github.com/your-user-name/streampay.git
 cd streampay && npm install
 
 # 2. Environment

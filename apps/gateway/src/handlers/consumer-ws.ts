@@ -4,6 +4,7 @@ import { TickMeter, ConsumerSession } from '../services/tick-meter'
 import { SessionManager } from '../services/session-manager'
 import { logger } from '../utils/logger'
 import { db } from '@streampay/database'
+import { verifyStreamSessionToken } from '../middleware/auth'
 
 export function setupConsumerWS(
   wss: WebSocketServer,
@@ -14,9 +15,28 @@ export function setupConsumerWS(
     const url = new URL(req.url!, `ws://localhost`)
     const feedId = url.pathname.split('/').pop()
     const sessionId = url.searchParams.get('sessionId')
+    const token = url.searchParams.get('token')
 
-    if (!feedId || !sessionId) {
-      ws.close(1008, 'feedId and sessionId required')
+    if (!feedId || !sessionId || !token) {
+      ws.close(1008, 'feedId, sessionId, and token required')
+      return
+    }
+
+    const tokenPayload = (() => {
+      try {
+        return verifyStreamSessionToken(token)
+      } catch (err) {
+        logger.warn({ err, feedId, sessionId }, 'Consumer stream token validation failed')
+        return null
+      }
+    })()
+
+    if (
+      !tokenPayload ||
+      tokenPayload.sessionId !== sessionId ||
+      tokenPayload.feedId !== feedId
+    ) {
+      ws.close(1008, 'Invalid stream token')
       return
     }
 
@@ -33,6 +53,11 @@ export function setupConsumerWS(
 
     if (session.feedId !== feedId) {
       ws.close(1008, 'Session/feed mismatch')
+      return
+    }
+
+    if (session.consumerId !== tokenPayload.userId) {
+      ws.close(1008, 'Session/user mismatch')
       return
     }
 

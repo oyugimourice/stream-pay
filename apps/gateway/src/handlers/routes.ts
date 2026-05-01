@@ -1,10 +1,15 @@
 import { Express } from 'express'
 import { db } from '@streampay/database'
 import { z } from 'zod'
+import {
+  AuthenticatedRequest,
+  createStreamSessionToken,
+  requireAuth,
+} from '../middleware/auth'
 
 const startSessionSchema = z.object({
   feedId: z.string().min(1),
-  consumerId: z.string().min(1),
+  consumerId: z.string().min(1).optional(),
 })
 
 export function registerRoutes(app: Express) {
@@ -47,7 +52,7 @@ export function registerRoutes(app: Express) {
   })
 
   // Start a stream session (returns WS endpoint)
-  app.post('/sessions/start', async (req, res) => {
+  app.post('/sessions/start', requireAuth, async (req: AuthenticatedRequest, res) => {
     const parsed = startSessionSchema.safeParse(req.body)
     if (!parsed.success) {
       return res.status(400).json({
@@ -56,7 +61,16 @@ export function registerRoutes(app: Express) {
       })
     }
 
-    const { feedId, consumerId } = parsed.data
+    const { feedId } = parsed.data
+    const consumerId = req.user!.id
+
+    if (parsed.data.consumerId && parsed.data.consumerId !== consumerId) {
+      return res.status(403).json({ error: 'Cannot start a session for another user' })
+    }
+
+    if (req.user!.role === 'PUBLISHER') {
+      return res.status(403).json({ error: 'Publisher-only accounts cannot start consumer sessions' })
+    }
 
     try {
       const feed = await db.feed.findUnique({ where: { id: feedId } })
@@ -80,9 +94,15 @@ export function registerRoutes(app: Express) {
         },
       })
 
-      const wsUrl = `${process.env.GATEWAY_WS_URL || 'ws://localhost:4000'}/stream/${feedId}?sessionId=${session.id}`
+      const sessionToken = createStreamSessionToken({
+        sessionId: session.id,
+        userId: consumerId,
+        feedId,
+      })
+      const wsUrl = `${process.env.GATEWAY_WS_URL || 'ws://localhost:4000'}/stream/${feedId}?sessionId=${session.id}&token=${encodeURIComponent(sessionToken)}`
       res.json({
         sessionId: session.id,
+        sessionToken,
         wsUrl,
         feedId,
         pricePerTickUsdc: Number(feed.pricePerTickUsdc),
@@ -94,7 +114,11 @@ export function registerRoutes(app: Express) {
   })
 
   // Get consumer balance
-  app.get('/balance/:consumerId', async (req, res) => {
+  app.get('/balance/:consumerId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (req.params.consumerId !== req.user!.id) {
+      return res.status(403).json({ error: 'Cannot read another user balance' })
+    }
+
     try {
       const wallet = await db.wallet.findFirst({
         where: { userId: req.params.consumerId },
@@ -107,7 +131,11 @@ export function registerRoutes(app: Express) {
   })
 
   // Transaction history
-  app.get('/transactions/:userId', async (req, res) => {
+  app.get('/transactions/:userId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (req.params.userId !== req.user!.id) {
+      return res.status(403).json({ error: 'Cannot read another user transactions' })
+    }
+
     try {
       const transactions = await db.transaction.findMany({
         where: { userId: req.params.userId },
