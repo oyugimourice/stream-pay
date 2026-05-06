@@ -16,6 +16,8 @@ interface QueueItem {
   feedId: string
   amountUsdc: number
   ticksCovered: number
+  firstSequence: string
+  lastSequence: string
 }
 
 interface QueueConfig {
@@ -34,14 +36,28 @@ export class PaymentQueue {
   }
 
   // Accumulate items — consolidates same session's payments
-  enqueue(item: Omit<QueueItem, 'ticksCovered'> & { ticksCovered?: number }): void {
+  enqueue(
+    item: Omit<QueueItem, 'ticksCovered' | 'firstSequence' | 'lastSequence'> & {
+      ticksCovered?: number
+      sequence: string
+    }
+  ): void {
     const existing = this.queue.find((q) => q.sessionId === item.sessionId)
     if (existing) {
       // Merge: sum amounts and tick counts for same session
       existing.amountUsdc += item.amountUsdc
       existing.ticksCovered += item.ticksCovered ?? 1
+      existing.lastSequence = item.sequence
     } else {
-      this.queue.push({ ...item, ticksCovered: item.ticksCovered ?? 1 })
+      this.queue.push({
+        sessionId: item.sessionId,
+        consumerId: item.consumerId,
+        feedId: item.feedId,
+        amountUsdc: item.amountUsdc,
+        ticksCovered: item.ticksCovered ?? 1,
+        firstSequence: item.sequence,
+        lastSequence: item.sequence,
+      })
     }
 
     // Flush immediately if at capacity

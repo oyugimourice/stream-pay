@@ -194,27 +194,6 @@ Full setup guide → [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 
 ---
 
-## Demo Walkthrough
-
-The demo is designed to run in under 3 minutes and hit all hackathon judging criteria.
-
-**Screen 1 — Marketplace**
-Browse 4 live feeds: BTC/USD, Nairobi Weather, ETH Gas, EPL Scores. Each shows price per tick, current subscribers, and a live preview of the last 3 ticks.
-
-**Screen 2 — Subscribe**
-Connect a consumer wallet, deposit $0.10 USDC into escrow. Subscribe to BTC/USD at $0.0001/tick. Watch the balance ticker drain in real time as ticks arrive every second.
-
-**Screen 3 — Transaction log**
-Live feed of every Nanopayment: Circle payment ID, Arc transaction hash, timestamp, amount. After 60 seconds → 60+ on-chain transactions completed.
-
-**Screen 4 — Balance depletion**
-Let the balance hit zero. Stream pauses. One-click top-up. Stream resumes in under 1 second.
-
-**Screen 5 — Economics panel**
-Side-by-side comparison: what this 60-second demo would cost in Ethereum gas ($90+) versus Arc ($0.00006). The margin proof in one slide.
-
----
-
 ## Economic Proof
 
 For a 1-hour stream of BTC/USD ($0.0001/tick, 1 tick/sec):
@@ -305,7 +284,7 @@ GATEWAY_JWT_SECRET    # Random 32+ char string
 ## Hackathon Track
 
 **Primary:** Real-Time Micro-Commerce Flow
-**Secondary:** Per-API Monetization Engine + Agent-to-Agent Payments (AI agents can subscribe autonomously via their own Circle Wallets)
+**Secondary:** Per-API Monetization Engine + Agent-to-Agent Payments (AI agents can subscribe autonomously via their own Circle Walleh)
 
 **Judging criteria compliance:**
 
@@ -317,7 +296,7 @@ GATEWAY_JWT_SECRET    # Random 32+ char string
 
 ## Contributing
 
-This is a hackathon project. Issues and PRs welcome after the submission deadline.
+Issues and PRs welcome.
 
 ## License
 

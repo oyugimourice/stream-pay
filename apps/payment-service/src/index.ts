@@ -30,6 +30,12 @@ interface PendingPayment {
   feedId: string
   amountUsdc: number
   ticksCovered: number
+  firstSequence: string
+  lastSequence: string
+}
+
+function roundUsdc(amount: number): number {
+  return Number(amount.toFixed(10))
 }
 
 async function processBatch(payments: PendingPayment[]): Promise<void> {
@@ -49,38 +55,123 @@ async function processBatch(payments: PendingPayment[]): Promise<void> {
 
       if (!session) continue
 
+      if (session.consumerId !== payment.consumerId || session.feedId !== payment.feedId) {
+        throw new Error('Payment event does not match the stream session')
+      }
+
+      const consumerWallet = session.consumer.wallet
+      if (!consumerWallet?.circleWalletId) {
+        throw new Error('Consumer Circle wallet is missing')
+      }
+
+      const publisherWallet = session.feed.publisher.wallet
+      if (!publisherWallet?.arcAddress) {
+        throw new Error('Publisher payout wallet is missing')
+      }
+
       const platformFeeBps = parseInt(process.env.PLATFORM_FEE_BPS || '500')
-      const platformFee = payment.amountUsdc * (platformFeeBps / 10000)
-      const publisherAmount = payment.amountUsdc - platformFee
+      const platformFee = roundUsdc(payment.amountUsdc * (platformFeeBps / 10000))
+      const publisherAmount = roundUsdc(payment.amountUsdc - platformFee)
+      const idempotencyKey = [
+        payment.sessionId,
+        payment.firstSequence,
+        payment.lastSequence,
+        Math.round(payment.amountUsdc * 1_000_000),
+      ].join(':')
 
       // Submit to Circle Nanopayments API
       const circleResult = await circle.submitNanopayment({
-        fromWalletId: session.consumer.wallet!.circleWalletId!,
-        toAddress: session.feed.publisher.wallet!.arcAddress,
+        fromWalletId: consumerWallet.circleWalletId,
+        toAddress: publisherWallet.arcAddress,
         amountUsdc: publisherAmount,
-        idempotencyKey: `${payment.sessionId}:${payment.ticksCovered}:${Math.round(payment.amountUsdc * 1_000_000)}`,
+        idempotencyKey,
       })
 
-      // Record payment in DB
-      await db.payment.create({
-        data: {
-          sessionId: payment.sessionId,
-          amountUsdc: payment.amountUsdc,
-          ticksCovered: payment.ticksCovered,
-          platformFeeUsdc: platformFee,
-          status: 'SUBMITTED',
-          circlePaymentId: circleResult.id,
-          arcTxHash: circleResult.txHash || null,
-        }
-      })
+      await db.$transaction(async (tx) => {
+        const paymentRecord = await tx.payment.create({
+          data: {
+            sessionId: payment.sessionId,
+            amountUsdc: payment.amountUsdc,
+            ticksCovered: payment.ticksCovered,
+            platformFeeUsdc: platformFee,
+            status: 'SUBMITTED',
+            circlePaymentId: circleResult.id || null,
+            arcTxHash: circleResult.txHash || null,
+          }
+        })
 
-      // Update session stats
-      await db.streamSession.update({
-        where: { id: payment.sessionId },
-        data: {
-          totalSpentUsdc: { increment: payment.amountUsdc },
-          totalPayments: { increment: 1 },
-          lastTickAt: new Date(),
+        await tx.streamSession.update({
+          where: { id: payment.sessionId },
+          data: {
+            ticksReceived: { increment: payment.ticksCovered },
+            totalSpentUsdc: { increment: payment.amountUsdc },
+            totalPayments: { increment: 1 },
+            lastTickAt: new Date(),
+          }
+        })
+
+        await tx.wallet.update({
+          where: { userId: session.consumerId },
+          data: {
+            escrowBalanceUsdc: { decrement: payment.amountUsdc },
+            totalSpent: { increment: payment.amountUsdc },
+          },
+        })
+
+        await tx.wallet.update({
+          where: { userId: session.feed.publisherId },
+          data: {
+            walletBalanceUsdc: { increment: publisherAmount },
+            totalEarned: { increment: publisherAmount },
+          },
+        })
+
+        await tx.feed.update({
+          where: { id: session.feedId },
+          data: {
+            totalRevenue: { increment: publisherAmount },
+          },
+        })
+
+        await tx.transaction.createMany({
+          data: [
+            {
+              userId: session.consumerId,
+              type: 'TICK_PAYMENT',
+              amountUsdc: -payment.amountUsdc,
+              arcTxHash: circleResult.txHash || null,
+              paymentId: paymentRecord.id,
+              feedId: session.feedId,
+              sessionId: session.id,
+              memo: `Paid ${payment.ticksCovered} tick(s) for ${session.feed.name}`,
+            },
+            {
+              userId: session.feed.publisherId,
+              type: 'TICK_PAYMENT',
+              amountUsdc: publisherAmount,
+              arcTxHash: circleResult.txHash || null,
+              paymentId: paymentRecord.id,
+              feedId: session.feedId,
+              sessionId: session.id,
+              memo: `Earned from ${payment.ticksCovered} tick(s) on ${session.feed.name}`,
+            },
+          ],
+        })
+
+        const platformFeeUserId = process.env.PLATFORM_FEE_USER_ID
+        if (platformFeeUserId && platformFee > 0) {
+          await tx.transaction.create({
+            data: {
+              userId: platformFeeUserId,
+              type: 'PLATFORM_FEE',
+              amountUsdc: platformFee,
+              arcTxHash: circleResult.txHash || null,
+              paymentId: paymentRecord.id,
+              feedId: session.feedId,
+              sessionId: session.id,
+              memo: `Platform fee for ${payment.ticksCovered} tick(s) on ${session.feed.name}`,
+            },
+          })
         }
       })
 
@@ -98,6 +189,7 @@ subscriber.on('message', (_channel, rawMessage) => {
       consumerId: event.consumerId,
       feedId: event.feedId,
       amountUsdc: event.amountUsdc,
+      sequence: event.sequence,
     })
   } catch (err) {
     logger.error({ err, rawMessage }, 'Failed to parse payment event')
