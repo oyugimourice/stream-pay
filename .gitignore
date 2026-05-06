@@ -17,6 +17,7 @@ out/
 
 # Prisma
 packages/database/prisma/migrations/*/
+packages/database/prisma/generated/
 
 # Hardhat / Foundry
 packages/contracts/artifacts/
