@@ -5,6 +5,7 @@ import { WebSocketServer } from 'ws'
 import { db } from '@streampay/database'
 import { registerRoutes } from './handlers/routes'
 import { authRoutes } from './handlers/auth-routes'
+import { registerWalletRoutes } from './handlers/wallet-routes'
 import { setupPublisherWS } from './handlers/publisher-ws'
 import { setupConsumerWS } from './handlers/consumer-ws'
 import { TickMeter } from './services/tick-meter'
@@ -24,6 +25,9 @@ async function bootstrap() {
 
   // Auth routes (registration, login, token refresh)
   app.use('/auth', authRoutes)
+
+  // Wallet routes (balance, deposits, withdrawals)
+  registerWalletRoutes(app)
 
   // HTTP REST routes (feed registry, session start, balance queries)
   registerRoutes(app)

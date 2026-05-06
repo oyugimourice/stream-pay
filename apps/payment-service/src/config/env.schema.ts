@@ -9,7 +9,9 @@ export const envSchema = z.object({
   CIRCLE_API_KEY: z.string().min(1, 'CIRCLE_API_KEY is required'),
   CIRCLE_BASE_URL: z.string().url().default('https://api-sandbox.circle.com/v1'),
   CIRCLE_WALLET_ENTITY_ID: z.string().min(1, 'CIRCLE_WALLET_ENTITY_ID is required'),
+  CIRCLE_WALLET_SET_ID: z.string().optional(), // For wallet creation
   CIRCLE_ENVIRONMENT: z.enum(['sandbox', 'production']).default('sandbox'),
+  CIRCLE_WEBHOOK_SECRET: z.string().optional(), // For verifying webhook signatures
   
   // USDC Token Configuration
   USDC_ADDRESS: z.string().optional(),

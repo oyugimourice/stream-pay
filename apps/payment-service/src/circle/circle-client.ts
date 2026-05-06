@@ -85,6 +85,17 @@ export class CircleClient {
     }
   }
 
+  // Get wallet details from Circle
+  async getWallet(walletId: string): Promise<{ id: string; address: string; state: string }> {
+    const response = await this.request<any>('GET', `/w3s/developer/wallets/${walletId}`)
+    const wallet = response.data?.wallet
+    return {
+      id: wallet.id,
+      address: wallet.address,
+      state: wallet.state,
+    }
+  }
+
   // Get wallet balance from Circle
   async getWalletBalance(walletId: string): Promise<number> {
     const response = await this.request<any>('GET', `/w3s/developer/wallets/${walletId}/balances`)
@@ -92,5 +103,51 @@ export class CircleClient {
       (b: any) => b.token?.symbol === 'USDC'
     )
     return parseFloat(usdcBalance?.amount || '0')
+  }
+
+  // Get deposit address for a wallet
+  async getDepositAddress(walletId: string): Promise<string> {
+    const wallet = await this.getWallet(walletId)
+    return wallet.address
+  }
+
+  // Create a transfer from one wallet to another or to an external address
+  async createTransfer(params: {
+    sourceWalletId: string
+    destinationAddress: string
+    amount: string
+    idempotencyKey: string
+  }): Promise<{ id: string; state: string; txHash?: string }> {
+    const response = await this.request<any>('POST', '/w3s/developer/transactions/transfer', {
+      idempotencyKey: params.idempotencyKey,
+      sourceWalletId: params.sourceWalletId,
+      destinationAddress: params.destinationAddress,
+      amounts: [params.amount],
+      tokenAddress: config.circle.usdcAddress,
+      blockchain: config.circle.environment === 'production' ? 'ARC' : 'ARC-TESTNET',
+      feeLevel: 'MEDIUM',
+    })
+
+    return {
+      id: response.data?.id,
+      state: response.data?.state,
+      txHash: response.data?.txHash,
+    }
+  }
+
+  // Get transaction status
+  async getTransaction(transactionId: string): Promise<{
+    id: string
+    state: string
+    txHash?: string
+    amounts?: string[]
+  }> {
+    const response = await this.request<any>('GET', `/w3s/developer/transactions/${transactionId}`)
+    return {
+      id: response.data?.id,
+      state: response.data?.state,
+      txHash: response.data?.txHash,
+      amounts: response.data?.amounts,
+    }
   }
 }

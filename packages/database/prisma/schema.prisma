@@ -107,6 +107,7 @@ model Wallet {
   circleWalletId    String? @unique // Returned by Circle API on creation
   circleWalletSetId String? // Wallet set grouping
   arcAddress        String  @unique // Ethereum-format address on Arc
+  depositAddress    String? // Deposit address (same as arcAddress for Circle wallets)
 
   // Balances (mirrored from chain for fast reads — always re-verify on-chain for critical ops)
   escrowBalanceUsdc Decimal @default(0) @db.Decimal(28, 6) // In escrow contract
@@ -116,6 +117,9 @@ model Wallet {
   totalDeposited Decimal @default(0) @db.Decimal(28, 6)
   totalSpent     Decimal @default(0) @db.Decimal(28, 6)
   totalEarned    Decimal @default(0) @db.Decimal(28, 6)
+
+  // Sync tracking
+  lastSyncedAt DateTime? // Last time balance was synced from Circle
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

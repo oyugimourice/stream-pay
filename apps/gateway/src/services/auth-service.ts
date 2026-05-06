@@ -3,6 +3,7 @@ import { User, UserRole } from '@streampay/database'
 import { hashPassword, verifyPassword, validatePasswordStrength } from '../utils/password'
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../utils/jwt'
 import { logger } from '../utils/logger'
+import { walletServiceClient } from './wallet-service-client'
 
 // Extended User type with passwordHash (will be available after migration)
 interface UserWithPassword extends User {
@@ -78,6 +79,19 @@ export class AuthService {
     }) as UserWithPassword
 
     logger.info({ userId: user.id, email: user.email }, 'User registered successfully')
+
+    // Create Circle wallet for the user
+    try {
+      await walletServiceClient.createWallet(user.id)
+      logger.info({ userId: user.id }, 'Wallet created successfully for new user')
+    } catch (walletError) {
+      // Log error but don't fail registration - wallet can be created later
+      logger.error(
+        { userId: user.id, error: walletError },
+        'Failed to create wallet during registration - wallet creation will be retried'
+      )
+      // Note: In production, you might want to queue this for retry
+    }
 
     // Generate tokens
     const tokens = this.generateTokensForUser(user)
