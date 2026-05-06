@@ -62,6 +62,28 @@ export const platformConfig = {
 } as const
 
 /**
+ * Blockchain Configuration (Arc Network)
+ */
+export const blockchainConfig = {
+  rpcUrl: env.ARC_RPC_URL,
+  escrowContractAddress: env.ESCROW_CONTRACT_ADDRESS,
+  settlementPrivateKey: env.SETTLEMENT_PRIVATE_KEY,
+  settlementBatchSize: env.SETTLEMENT_BATCH_SIZE,
+  settlementIntervalMs: env.SETTLEMENT_INTERVAL_MS,
+  settlementMaxRetries: env.SETTLEMENT_MAX_RETRIES,
+  settlementRetryDelayMs: env.SETTLEMENT_RETRY_DELAY_MS,
+  settlementGasLimit: env.SETTLEMENT_GAS_LIMIT ? BigInt(env.SETTLEMENT_GAS_LIMIT) : undefined,
+} as const
+
+/**
+ * Balance Sync Configuration
+ */
+export const balanceSyncConfig = {
+  syncIntervalMs: env.BALANCE_SYNC_INTERVAL_MS,
+  discrepancyThresholdUsdc: env.BALANCE_DISCREPANCY_THRESHOLD_USDC,
+} as const
+
+/**
  * Logging Configuration
  */
 export const loggingConfig = {
@@ -80,6 +102,8 @@ export const config = {
   database: databaseConfig,
   service: serviceConfig,
   platform: platformConfig,
+  blockchain: blockchainConfig,
+  balanceSync: balanceSyncConfig,
   logging: loggingConfig,
 } as const
 
@@ -119,6 +143,17 @@ export function logConfiguration(): void {
       feeBps: platformConfig.feeBps,
       feeUserId: platformConfig.feeUserId || '<not set>',
     },
+    blockchain: {
+      rpcUrl: blockchainConfig.rpcUrl,
+      escrowContractAddress: blockchainConfig.escrowContractAddress,
+      settlementPrivateKey: maskSensitive(blockchainConfig.settlementPrivateKey),
+      settlementBatchSize: blockchainConfig.settlementBatchSize,
+      settlementIntervalMs: blockchainConfig.settlementIntervalMs,
+      settlementMaxRetries: blockchainConfig.settlementMaxRetries,
+      settlementRetryDelayMs: blockchainConfig.settlementRetryDelayMs,
+      settlementGasLimit: blockchainConfig.settlementGasLimit?.toString() || '<not set>',
+    },
+    balanceSync: balanceSyncConfig,
     logging: loggingConfig,
   }, 'Payment service configuration loaded')
 }
@@ -129,6 +164,8 @@ export { redisConfig as redis }
 export { databaseConfig as database }
 export { serviceConfig as service }
 export { platformConfig as platform }
+export { blockchainConfig as blockchain }
+export { balanceSyncConfig as balanceSync }
 export { loggingConfig as logging }
 
 // Made with Bob

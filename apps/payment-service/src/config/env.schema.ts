@@ -41,6 +41,20 @@ export const envSchema = z.object({
   PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(10000).default(500),
   PLATFORM_FEE_USER_ID: z.string().optional(),
   
+  // Blockchain Configuration (Arc Network)
+  ARC_RPC_URL: z.string().url('ARC_RPC_URL must be a valid URL'),
+  ESCROW_CONTRACT_ADDRESS: z.string().regex(/^0x[a-fA-F0-9]{40}$/, 'ESCROW_CONTRACT_ADDRESS must be a valid Ethereum address'),
+  SETTLEMENT_PRIVATE_KEY: z.string().regex(/^0x[a-fA-F0-9]{64}$/, 'SETTLEMENT_PRIVATE_KEY must be a valid private key'),
+  SETTLEMENT_BATCH_SIZE: z.coerce.number().int().positive().default(50),
+  SETTLEMENT_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
+  SETTLEMENT_MAX_RETRIES: z.coerce.number().int().positive().default(3),
+  SETTLEMENT_RETRY_DELAY_MS: z.coerce.number().int().positive().default(1000),
+  SETTLEMENT_GAS_LIMIT: z.coerce.number().int().positive().optional(),
+  
+  // Balance Sync Configuration
+  BALANCE_SYNC_INTERVAL_MS: z.coerce.number().int().positive().default(300000), // 5 minutes
+  BALANCE_DISCREPANCY_THRESHOLD_USDC: z.coerce.number().positive().default(0.01), // $0.01
+  
   // Logging Configuration
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),

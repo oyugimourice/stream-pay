@@ -3,6 +3,9 @@ import { config, logConfiguration } from './config'
 import { db } from '@streampay/database'
 import { PaymentQueue } from './queue/payment-queue'
 import { CircleClient } from './circle/circle-client'
+import { BlockchainClient } from './settlement/blockchain-client'
+import { SettlementService } from './settlement/settlement-service'
+import { BalanceSyncService } from './settlement/balance-sync'
 import { logger } from './utils/logger'
 import Redis from 'ioredis'
 import { PaymentDueEvent } from '@streampay/shared'
@@ -14,12 +17,40 @@ import { PaymentDueEvent } from '@streampay/shared'
 // Batches them into 100ms windows
 // Submits to Circle Nanopayments API
 // Records confirmed transactions in Neon DB
+// Settles payments on-chain via StreamEscrow contract
 // ─────────────────────────────────────────────────────────────
 
 // Log configuration on startup
 logConfiguration()
 
+// Initialize Circle client for off-chain payments
 const circle = new CircleClient()
+
+// Initialize blockchain client for on-chain settlements
+const blockchainClient = new BlockchainClient({
+  rpcUrl: config.blockchain.rpcUrl,
+  privateKey: config.blockchain.settlementPrivateKey,
+  escrowContractAddress: config.blockchain.escrowContractAddress,
+  gasLimit: config.blockchain.settlementGasLimit,
+})
+
+// Initialize settlement service
+const settlementService = new SettlementService({
+  blockchainClient,
+  batchSize: config.blockchain.settlementBatchSize,
+  processingIntervalMs: config.blockchain.settlementIntervalMs,
+  maxRetries: config.blockchain.settlementMaxRetries,
+  retryDelayMs: config.blockchain.settlementRetryDelayMs,
+})
+
+// Initialize balance sync service
+const balanceSyncService = new BalanceSyncService({
+  blockchainClient,
+  syncIntervalMs: config.balanceSync.syncIntervalMs,
+  discrepancyThresholdUsdc: config.balanceSync.discrepancyThresholdUsdc,
+})
+
+// Initialize Redis subscriber and payment queue
 const subscriber = new Redis(config.redis.url)
 const queue = new PaymentQueue({
   batchIntervalMs: config.service.batchIntervalMs,
@@ -96,10 +127,18 @@ async function processBatch(payments: PendingPayment[]): Promise<void> {
             amountUsdc: payment.amountUsdc,
             ticksCovered: payment.ticksCovered,
             platformFeeUsdc: platformFee,
-            status: 'SUBMITTED',
+            status: 'PENDING', // Changed from SUBMITTED - will be CONFIRMED after on-chain settlement
             circlePaymentId: circleResult.id || null,
             arcTxHash: circleResult.txHash || null,
           }
+        })
+
+        // Queue payment for on-chain settlement
+        await settlementService.queuePayment(paymentRecord.id).catch((err) => {
+          logger.error({
+            error: err.message,
+            paymentId: paymentRecord.id
+          }, 'Failed to queue payment for settlement')
         })
 
         await tx.streamSession.update({
@@ -197,10 +236,34 @@ subscriber.on('message', (_channel, rawMessage) => {
   }
 })
 
+// Subscribe to payment events
 subscriber.subscribe(config.redis.channels.paymentDue).catch((err) => {
   logger.error({ err, channel: config.redis.channels.paymentDue }, 'Failed to subscribe to payment events')
   process.exit(1)
 })
 
+// Start all services
 queue.start()
-logger.info('Payment service started')
+settlementService.start()
+balanceSyncService.start()
+
+logger.info('Payment service started with settlement and balance sync')
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+  logger.info('SIGTERM received, shutting down gracefully')
+  queue.stop()
+  settlementService.stop()
+  balanceSyncService.stop()
+  subscriber.disconnect()
+  process.exit(0)
+})
+
+process.on('SIGINT', () => {
+  logger.info('SIGINT received, shutting down gracefully')
+  queue.stop()
+  settlementService.stop()
+  balanceSyncService.stop()
+  subscriber.disconnect()
+  process.exit(0)
+})
