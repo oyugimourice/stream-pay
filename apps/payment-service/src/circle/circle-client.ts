@@ -4,6 +4,8 @@
 // Docs: https://developers.circle.com
 // ─────────────────────────────────────────────────────────────
 
+import { config } from '../config'
+
 export interface NanopaymentRequest {
   fromWalletId: string
   toAddress: string
@@ -22,14 +24,8 @@ export class CircleClient {
   private apiKey: string
 
   constructor() {
-    this.baseUrl = process.env.CIRCLE_ENVIRONMENT === 'production'
-      ? 'https://api.circle.com/v1'
-      : 'https://api-sandbox.circle.com/v1'
-    this.apiKey = process.env.CIRCLE_API_KEY!
-
-    if (!this.apiKey) {
-      throw new Error('CIRCLE_API_KEY is not set')
-    }
+    this.baseUrl = config.circle.baseUrl
+    this.apiKey = config.circle.apiKey
   }
 
   private async request<T>(
@@ -77,8 +73,8 @@ export class CircleClient {
       sourceWalletId: req.fromWalletId,
       destinationAddress: req.toAddress,
       amounts: [amountStr],
-      tokenAddress: process.env.USDC_ADDRESS,
-      blockchain: 'ARC-TESTNET',
+      tokenAddress: config.circle.usdcAddress,
+      blockchain: config.circle.environment === 'production' ? 'ARC' : 'ARC-TESTNET',
       feeLevel: 'LOW',   // Nanopayments use LOW fee tier on Arc
     })
 

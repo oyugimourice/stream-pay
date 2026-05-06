@@ -13,7 +13,8 @@
     "ioredis": "^5.3.0",
     "pino": "^9.0.0",
     "pino-pretty": "^10.0.0",
-    "dotenv": "^16.4.0"
+    "dotenv": "^16.4.0",
+    "zod": "^3.22.0"
   },
   "devDependencies": {
     "typescript": "^5.4.0",

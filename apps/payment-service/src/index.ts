@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { config, logConfiguration } from './config'
 import { db } from '@streampay/database'
 import { PaymentQueue } from './queue/payment-queue'
 import { CircleClient } from './circle/circle-client'
@@ -15,12 +16,14 @@ import { PaymentDueEvent } from '@streampay/shared'
 // Records confirmed transactions in Neon DB
 // ─────────────────────────────────────────────────────────────
 
+// Log configuration on startup
+logConfiguration()
+
 const circle = new CircleClient()
-const subscriber = new Redis(process.env.REDIS_URL || 'redis://localhost:6379')
-const PAYMENT_DUE_CHANNEL = process.env.PAYMENT_DUE_CHANNEL || 'streampay:payment_due'
+const subscriber = new Redis(config.redis.url)
 const queue = new PaymentQueue({
-  batchIntervalMs: parseInt(process.env.PAYMENT_BATCH_INTERVAL_MS || '100'),
-  maxBatchSize: parseInt(process.env.PAYMENT_MAX_BATCH_SIZE || '50'),
+  batchIntervalMs: config.service.batchIntervalMs,
+  maxBatchSize: config.service.maxBatchSize,
   onBatch: processBatch,
 })
 
@@ -69,8 +72,7 @@ async function processBatch(payments: PendingPayment[]): Promise<void> {
         throw new Error('Publisher payout wallet is missing')
       }
 
-      const platformFeeBps = parseInt(process.env.PLATFORM_FEE_BPS || '500')
-      const platformFee = roundUsdc(payment.amountUsdc * (platformFeeBps / 10000))
+      const platformFee = roundUsdc(payment.amountUsdc * (config.platform.feeBps / 10000))
       const publisherAmount = roundUsdc(payment.amountUsdc - platformFee)
       const idempotencyKey = [
         payment.sessionId,
@@ -158,11 +160,10 @@ async function processBatch(payments: PendingPayment[]): Promise<void> {
           ],
         })
 
-        const platformFeeUserId = process.env.PLATFORM_FEE_USER_ID
-        if (platformFeeUserId && platformFee > 0) {
+        if (config.platform.feeUserId && platformFee > 0) {
           await tx.transaction.create({
             data: {
-              userId: platformFeeUserId,
+              userId: config.platform.feeUserId,
               type: 'PLATFORM_FEE',
               amountUsdc: platformFee,
               arcTxHash: circleResult.txHash || null,
@@ -196,8 +197,8 @@ subscriber.on('message', (_channel, rawMessage) => {
   }
 })
 
-subscriber.subscribe(PAYMENT_DUE_CHANNEL).catch((err) => {
-  logger.error({ err, channel: PAYMENT_DUE_CHANNEL }, 'Failed to subscribe to payment events')
+subscriber.subscribe(config.redis.channels.paymentDue).catch((err) => {
+  logger.error({ err, channel: config.redis.channels.paymentDue }, 'Failed to subscribe to payment events')
   process.exit(1)
 })
 
