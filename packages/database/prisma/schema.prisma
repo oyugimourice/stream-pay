@@ -71,14 +71,15 @@ enum WalletType {
 // ─────────────────────────────────────────────────────────────
 
 model User {
-  id          String   @id @default(cuid())
-  email       String   @unique
-  username    String   @unique
-  displayName String?
-  avatarUrl   String?
-  role        UserRole @default(CONSUMER)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String? // Argon2 hash - null for OAuth-only users
+  displayName  String?
+  avatarUrl    String?
+  role         UserRole @default(CONSUMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // Relations
   wallet       Wallet?

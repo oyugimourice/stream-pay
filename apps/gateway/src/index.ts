@@ -4,6 +4,7 @@ import { createServer } from 'http'
 import { WebSocketServer } from 'ws'
 import { db } from '@streampay/database'
 import { registerRoutes } from './handlers/routes'
+import { authRoutes } from './handlers/auth-routes'
 import { setupPublisherWS } from './handlers/publisher-ws'
 import { setupConsumerWS } from './handlers/consumer-ws'
 import { TickMeter } from './services/tick-meter'
@@ -20,6 +21,9 @@ async function bootstrap() {
 
   const app = express()
   app.use(express.json())
+
+  // Auth routes (registration, login, token refresh)
+  app.use('/auth', authRoutes)
 
   // HTTP REST routes (feed registry, session start, balance queries)
   registerRoutes(app)

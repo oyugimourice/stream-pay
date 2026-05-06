@@ -3,6 +3,7 @@ import { IncomingMessage } from 'http'
 import { NextFunction, Request, Response } from 'express'
 import jwt, { JwtPayload } from 'jsonwebtoken'
 import { ApiKey, User, db } from '@streampay/database'
+import { verifyAccessToken } from '../utils/jwt'
 
 const SESSION_TOKEN_TTL_SECONDS = 10 * 60
 
@@ -81,26 +82,56 @@ export async function requireAuth(
   try {
     const token = extractBearerToken(req.headers.authorization)
     if (!token) {
-      res.status(401).json({ error: 'Missing bearer token' })
+      res.status(401).json({
+        success: false,
+        error: 'Missing bearer token'
+      })
       return
     }
 
-    const userId = getUserIdFromJwt(token)
-    if (!userId) {
-      res.status(401).json({ error: 'Invalid bearer token' })
+    // Try to verify as JWT access token first
+    try {
+      const payload = verifyAccessToken(token)
+      const user = await db.user.findUnique({ where: { id: payload.userId } })
+      
+      if (!user) {
+        res.status(401).json({
+          success: false,
+          error: 'User not found'
+        })
+        return
+      }
+
+      req.user = toAuthenticatedUser(user)
+      next()
       return
+    } catch (jwtError) {
+      // If JWT verification fails, try API key authentication
+      // This maintains backward compatibility with existing API key auth
+      try {
+        const userId = getUserIdFromJwt(token)
+        if (userId) {
+          const user = await db.user.findUnique({ where: { id: userId } })
+          if (user) {
+            req.user = toAuthenticatedUser(user)
+            next()
+            return
+          }
+        }
+      } catch {
+        // Fall through to error response
+      }
     }
 
-    const user = await db.user.findUnique({ where: { id: userId } })
-    if (!user) {
-      res.status(401).json({ error: 'Authenticated user no longer exists' })
-      return
-    }
-
-    req.user = toAuthenticatedUser(user)
-    next()
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired bearer token' })
+    res.status(401).json({
+      success: false,
+      error: 'Invalid or expired token'
+    })
+  } catch (error) {
+    res.status(401).json({
+      success: false,
+      error: 'Authentication failed'
+    })
   }
 }
 
