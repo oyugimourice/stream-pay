@@ -281,7 +281,7 @@ GATEWAY_JWT_SECRET    # Random 32+ char string
 
 ---
 
-## Hackathon Track
+<!-- ## Hackathon Track
 
 **Primary:** Real-Time Micro-Commerce Flow
 **Secondary:** Per-API Monetization Engine + Agent-to-Agent Payments (AI agents can subscribe autonomously via their own Circle Walleh)
@@ -293,6 +293,7 @@ GATEWAY_JWT_SECRET    # Random 32+ char string
 - ✅ Margin explanation — gas is 0.01x of payment value on Arc; $0.0001 payments would cost $1.50 on Ethereum
 
 ---
+-->
 
 ## Contributing
 
